@@ -1,13 +1,26 @@
 [ollama]
 base_url = "http://127.0.0.1:11434/v1"
 model_general = "gemma4:12b"
-model_code = "gemma4:12b"
+model_code = "qwen3-coder:30b"
+model_code_fallback = "devstral-small-2:latest"
+model_planner = "qwen3-coder:30b"
+model_reviewer = "devstral-small-2:latest"
+keep_alive = "15m"
+
+[orchestrator]
+max_coder_steps = 24
+max_repair_cycles = 4
+num_ctx = 32768
+require_tests_for_code = true
+require_smoke_test = true
 
 [paths]
 workspace = "~/Projetos"
 socket_path = "~/Projetos/AssistentJarvis/assistant.sock"
 db_path = "~/Projetos/AssistentJarvis/memory.db"
 audit_log = "~/Projetos/AssistentJarvis/audit.log"
+failure_ledger_json = "~/Projetos/AssistentJarvis/data/failure_ledger.json"
+failure_ledger_md = "~/Projetos/AssistentJarvis/docs/FAILURE-LEDGER.md"
 
 [voice]
 whisper_bin = "~/Projetos/AssistentJarvis/tools/whisper.cpp/build/bin/whisper-cli"

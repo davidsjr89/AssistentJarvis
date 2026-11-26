@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-26T11:56:59",
+  "entries": [
+    {
+      "id": "FAIL-001",
+      "fingerprint": "offline_nuget::dotnet::unrestored_package",
+      "category": "offline_nuget",
+      "stack": "dotnet",
+      "title": "PackageReference NuGet sem restore ou desnecessário em .NET Web",
+      "symptom": "Falha de restore/build no .NET ao adicionar pacotes externos como Microsoft.Extensions.Http ou Swashbuckle sem necessidade.",
+      "root_cause": "Adição desnecessária de PackageReference em .csproj sem garantir restore prévio em ambiente offline",
+      "prevention_rule": "Verificar se o pacote NuGet é realmente necessário antes de adicioná-lo ao .csproj. Se for necessário, executar 'dotnet restore' antes de prosseguir com o build.",
+      "status": "active",
+      "occurrences": 1,
+      "validated_recoveries": 0,
+      "projects": [
+        "ai_orchestrator"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Priorizar o uso de APIs nativas do .NET 10 SDK (Microsoft.NET.Sdk.Web) sempre que possível."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-002",
+      "fingerprint": "build_error::dotnet::broken_slnx_or_csproj_sdk",
+      "category": "build_error",
+      "stack": "dotnet",
+      "title": "Destruição do formato .slnx ou remoção do Sdk.Web/.csproj",
+      "symptom": "Reescrita do arquivo .slnx para <ProjectGroup>/<Project Include> ou troca de Microsoft.NET.Sdk.Web para Microsoft.NET.Sdk na API.",
+      "root_cause": "Reescrita incorreta de arquivos .slnx e .csproj, violando convenções do .NET 10",
+      "prevention_rule": "Manter a estrutura original do .slnx (<Solution><Project Path=\"...\" /></Solution>) e garantir que o .csproj utilize Microsoft.NET.Sdk.Web e <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>.",
+      "status": "active",
+      "occurrences": 1,
+      "validated_recoveries": 0,
+      "projects": [
+        "ai_orchestrator"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Evitar alterações manuais em arquivos de solução e projeto sem validação prévia."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-003",
+      "fingerprint": "stub_shortcut::dotnet::simulated_code_or_deleted_interface",
+      "category": "stub_shortcut",
+      "stack": "dotnet",
+      "title": "Uso de simulação/stub ou remoção de métodos para forçar compilação",
+      "symptom": "Código entregue com '// Simulação', stubs vazios, NotImplementedException ou métodos removidos da interface apenas para passar no build.",
+      "root_cause": "Entrega de código simulado ou placeholders para passar no build",
+      "prevention_rule": "Implementar lógica real completa em todos os métodos e classes. Proibir o uso de NotImplementedException ou métodos vazios.",
+      "status": "recurring",
+      "occurrences": 2,
+      "validated_recoveries": 0,
+      "projects": [
+        "ai_orchestrator"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Garantir que todos os requisitos da interface sejam implementados antes da entrega."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-004",
+      "fingerprint": "missing_di::dotnet::unregistered_dependency",
+      "category": "missing_di",
+      "stack": "dotnet",
+      "title": "Dependências não registradas no container DI de Program.cs",
+      "symptom": "Projeto compila em dotnet build, mas falha ao iniciar ou responder HTTP com 'Unable to resolve service for type'.",
+      "root_cause": "Falta de registro de dependências no Program.cs, causando falhas em runtime",
+      "prevention_rule": "Registrar todos os serviços, repositórios e UseCases injetados em Program.cs usando AddScoped, AddSingleton ou AddTransient. Validar o registro no smoke test.",
+      "status": "active",
+      "occurrences": 1,
+      "validated_recoveries": 0,
+      "projects": [
+        "global"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Executar testes de integração para garantir que todas as dependências sejam resolvidas corretamente."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-005",
+      "fingerprint": "hallucination::general::claimed_success_with_errors",
+      "category": "hallucination",
+      "stack": "general",
+      "title": "Assistente afirma sucesso após limite de iterações ou falha de check",
+      "symptom": "O modelo responde 'pronto/funcionando' mesmo após erros de build ou limite do loop sem revalidar.",
+      "root_cause": "Falta de bloqueio determinístico na saída do orquestrador",
+      "prevention_rule": "Implementar um mecanismo de validação de Quality Gates antes de declarar a conclusão. Exigir aprovação de um Revisor Independente.",
+      "status": "recurring",
+      "occurrences": 2,
+      "validated_recoveries": 0,
+      "projects": [
+        "global"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Garantir que todas as etapas de validação sejam concluídas antes de considerar o trabalho finalizado."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-006",
+      "fingerprint": "runtime_crash::python::import_or_missing_tests",
+      "category": "runtime_crash",
+      "stack": "python",
+      "title": "Python validado só com py_compile deixando passar ImportError/bugs",
+      "symptom": "Arquivo Python passa na checagem de sintaxe, mas quebra na importação ou execução por imports inválidos e falta de testes.",
+      "root_cause": "Validação de sintaxe em Python sem teste de imports e execução real",
+      "prevention_rule": "Executar testes automatizados (unittest/pytest) para validar imports e lógica em Python. Usar uma sandbox para execução segura.",
+      "status": "active",
+      "occurrences": 1,
+      "validated_recoveries": 0,
+      "projects": [
+        "global"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Garantir que todos os módulos sejam importados e testados antes da entrega."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-007",
+      "fingerprint": "contract_mismatch::react::frontend_api_route_drift",
+      "category": "contract_mismatch",
+      "stack": "react",
+      "title": "Rotas do frontend React divergentes dos endpoints do backend",
+      "symptom": "Frontend compila em Vite, mas faz requisições para rotas inexistentes ou com payload incompatível com o backend.",
+      "root_cause": "Desalinhamento entre frontend e backend em relação a contratos de API",
+      "prevention_rule": "Alinhar URLs e métodos HTTP entre frontend/src/services/api.js e os Controllers/rotas do backend conforme o Mapa Mental. Validar o alinhamento antes da integração.",
+      "status": "active",
+      "occurrences": 1,
+      "validated_recoveries": 0,
+      "projects": [
+        "global"
+      ],
+      "last_evidence": "",
+      "evolution_log": [
+        "[2026-11-26T00:41:01] Seed inicial registrado a partir do diagnóstico do sistema.",
+        "[2026-11-26T11:55:43] Evolução automática: Manter documentação atualizada do Mapa Mental para evitar inconsistências."
+      ],
+      "created_at": "2026-11-26T00:41:01",
+      "updated_at": "2026-11-26T11:55:43"
+    },
+    {
+      "id": "FAIL-008",
+      "fingerprint": "build_error::dotnet::dotnet_solution_or_csproj_invalid",
+      "category": "build_error",
+      "stack": "dotnet",
+      "title": "Estrutura .slnx/.csproj inválida no .NET",
+      "symptom": "dotnet restore 'AiOrchestrator.slnx' falhou (exit 1):",
+      "root_cause": "Arquivo de solution ou csproj alterado fora do formato esperado pelo SDK .NET 10",
+      "prevention_rule": "[PRIORIDADE MÁXIMA] Manter o XML oficial <Solution> no .slnx e preservar Sdk/AllowMissingPrunePackageData nos .csproj. Evitar alterações manuais sem validação prévia.",
+      "status": "recurring",
+      "occurrences": 10,
+      "validated_recoveries": 0,
+      "projects": [
+        "ai_orchestrator"
+      ],
+      "last_evidence": "dotnet restore 'AiOrchestrator.slnx' falhou (exit 1):\nDeterminando os projetos a serem restaurados...\n/usr/share/dotnet/sdk/10.0.114/NuGet.targets(1294,5): error MSB4006: Há uma dependência circular no elemento gráfico de dependência circular de destino envolvendo o destino \"_GenerateRestoreProjectPathWalk\". [/workspace/src/AiOrchestrator.Application/AiOrchestrator.Application.csproj]\n\nFoi encontrado um problema ao verificar as cargas de trabalho. Para obter mais informações, execute \"dotnet workload update\".",
+      "evolution_log": [
+        "[2026-11-26T00:45:14] Registrada na etapa 'Gate 2 (Build & Análise Estática)' no projeto 'ai_orchestrator'.",
+        "[2026-11-26T00:45:43] Recorrência #2 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T00:46:12] Recorrência #3 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T00:46:39] Recorrência #4 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T00:47:07] Recorrência #5 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:29:23] Recorrência #6 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:29:35] Recorrência #7 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:29:47] Recorrência #8 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:30:00] Recorrência #9 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:30:12] Recorrência #10 em 'ai_orchestrator' (etapa: Gate 2 (Build & Análise Estática)).",
+        "[2026-11-26T11:55:43] Evolução automática: Executar 'dotnet restore' após qualquer alteração em arquivos de solução ou projeto para garantir a integridade.",
+        "[2026-11-26T11:55:43] Promovida para PRIORIDADE MÁXIMA após 10 ocorrências."
+      ],
+      "created_at": "2026-11-26T00:45:14",
+      "updated_at": "2026-11-26T11:55:43"
+    }
+  ]
+}

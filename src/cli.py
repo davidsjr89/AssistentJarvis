@@ -16,6 +16,7 @@ console = Console()
 
 def send_prompt(prompt: str) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(1800)
         s.connect(SOCKET_PATH)
         s.sendall(json.dumps({"prompt": prompt}, ensure_ascii=False).encode("utf-8"))
         s.shutdown(socket.SHUT_WR)
@@ -26,7 +27,7 @@ def send_prompt(prompt: str) -> dict:
 
 
 def interactive_loop() -> None:
-    console.print(Panel("[bold cyan]CachyOS Assistant[/bold cyan] • Digite sua ordem (ou 'sair' / '/clear')", expand=False))
+    console.print(Panel("[bold cyan]CachyOS Assistant[/bold cyan] • Digite sua ordem ('sair', '/clear', '/falhas', '/evoluir')", expand=False))
     while True:
         try:
             prompt = console.input("\n[bold green]Você > [/bold green]").strip()

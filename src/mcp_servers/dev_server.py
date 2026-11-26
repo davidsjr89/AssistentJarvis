@@ -1,10 +1,16 @@
 import json
-import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
+
+SRC_DIR = Path(__file__).resolve().parents[1]
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from project_validator import IGNORED_DIRS, get_diff_summary, validate_project_full
 
 mcp = FastMCP("cachyos-dev")
 WORKSPACE = (Path.home() / "Projetos").resolve()
@@ -690,144 +696,36 @@ export default function App() {{
     _write_if_missing(fe_dir / "src/App.css", "/* Estilos específicos da aplicação */\n")
 
 
-def _run_bwrap(
-    proj_dir: Path,
-    command: str,
-    timeout: int = 120,
-    allow_net: bool = False,
-) -> subprocess.CompletedProcess:
-    home = Path.home()
-    cmd = ["bwrap"]
-    for ro in (
-        "/usr", "/lib", "/lib64", "/bin",
-        "/etc/ssl", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
-        "/etc/dotnet", "/opt/dotnet", "/etc/localtime",
-    ):
-        if os.path.exists(ro):
-            cmd.extend(["--ro-bind", ro, ro])
-
-    if allow_net:
-        for net_file in ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"):
-            if os.path.exists(net_file):
-                cmd.extend(["--ro-bind", net_file, net_file])
-
-    extra_paths = []
-    for p in (home / ".rustup", home / ".cargo/bin", home / ".local/bin", home / ".dotnet"):
-        if p.exists():
-            cmd.extend(["--ro-bind", str(p), str(p)])
-            if p.name in ("bin", ".dotnet"):
-                extra_paths.append(str(p))
-
-    nuget_cache = home / ".nuget/packages"
-    if nuget_cache.exists():
-        cmd.extend(["--ro-bind", str(nuget_cache), "/opt/nuget-cache"])
-
-    npm_cache = home / ".npm"
-    if npm_cache.exists():
-        cmd.extend(["--bind", str(npm_cache), "/tmp/npm-cache"])
-
-    full_path = ":".join(extra_paths + ["/usr/local/bin", "/usr/bin", "/bin"])
-
-    cmd.extend([
-        "--tmpfs", "/tmp",
-        "--tmpfs", "/dev/shm",
-        "--proc", "/proc",
-        "--dev", "/dev",
-        "--bind", str(proj_dir), "/workspace",
-    ])
-    if not allow_net:
-        cmd.append("--unshare-net")
-
-    cmd.extend([
-        "--die-with-parent",
-        "--chdir", "/workspace",
-        "--setenv", "PATH", full_path,
-        "--setenv", "HOME", "/tmp",
-        "--setenv", "XDG_RUNTIME_DIR", "/tmp",
-        "--setenv", "XDG_CONFIG_HOME", "/tmp/.config",
-        "--setenv", "XDG_CACHE_HOME", "/tmp/.cache",
-        "--setenv", "CARGO_HOME", "/tmp/cargo_home",
-        "--setenv", "DOTNET_CLI_HOME", "/tmp/dotnet_home",
-        "--setenv", "NUGET_PACKAGES", "/tmp/nuget_packages",
-        "--setenv", "NUGET_HTTP_CACHE_PATH", "/tmp/nuget_http",
-        "--setenv", "NUGET_PLUGINS_CACHE_PATH", "/tmp/nuget_plugins",
-        "--setenv", "NPM_CONFIG_CACHE", "/tmp/npm-cache",
-        "--setenv", "DOTNET_NOLOGO", "1",
-        "--setenv", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1",
-        "--setenv", "DOTNET_CLI_TELEMETRY_OPTOUT", "1",
-        "--setenv", "DOTNET_EnableWriteXorExecute", "0",
-        "--setenv", "MSBUILDDISABLENODEREUSE", "1",
-    ])
-    if (home / ".rustup").exists():
-        cmd.extend(["--setenv", "RUSTUP_HOME", str(home / ".rustup")])
-    if nuget_cache.exists():
-        cmd.extend(["--setenv", "NUGET_FALLBACK_PACKAGES", "/opt/nuget-cache"])
-
-    cmd.extend(["/usr/bin/bash", "-c", command])
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-
-
-def _audit_security_and_ux(proj: Path, fe_dir: Path | None) -> list[str]:
-    """Audita boas práticas de segurança e UX/acessibilidade no código gerado."""
-    issues: list[str] = []
-    ignored = {".git", "bin", "obj", "target", "node_modules", ".venv", "__pycache__", "dist"}
-
-    if not (proj / ".gitignore").exists():
-        _ensure_project_gitignore(proj)
-
-    secret_re = re.compile(
-        r"""(?i)\b(password|passwd|secret|api_key|apikey|token|connectionstring)\b\s*[:=]\s*["'][^"']{8,}["']"""
-    )
-
-    for f in proj.rglob("*"):
-        if not f.is_file() or any(part in ignored for part in f.relative_to(proj).parts):
-            continue
-        if f.suffix.lower() not in {".cs", ".py", ".js", ".jsx", ".ts", ".tsx", ".rs"}:
-            continue
-        txt = f.read_text(encoding="utf-8", errors="ignore")
-        rel = f.relative_to(proj)
-
-        if "dangerouslySetInnerHTML" in txt:
-            issues.append(f"[Segurança] Uso de dangerouslySetInnerHTML detectado em {rel}. Use renderização React segura.")
-        if re.search(r"\beval\s*\(", txt) and f.suffix.lower() in {".js", ".jsx", ".ts", ".tsx", ".py"}:
-            issues.append(f"[Segurança] Uso de eval() detectado em {rel}. Substitua por parser seguro.")
-        if "AllowAnyOrigin()" in txt:
-            issues.append(f"[Segurança] Política CORS insegura AllowAnyOrigin() em {rel}. Restrinja com WithOrigins(...).")
-        if secret_re.search(txt) and "example" not in f.name.lower():
-            issues.append(f"[Segurança] Possível segredo/credencial fixo no código em {rel}. Use variáveis de ambiente.")
-
-    if fe_dir is not None and (fe_dir / "src").is_dir():
-        jsx_files = list((fe_dir / "src").rglob("*.jsx")) + list((fe_dir / "src").rglob("*.tsx"))
-        combined_jsx = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in jsx_files)
-        if combined_jsx and not re.search(r"\b(aria-label|aria-live|role=|htmlFor=)", combined_jsx):
-            issues.append(
-                "[UX/Acessibilidade] Nenhum atributo ARIA/semântico encontrado no React (adicione aria-label nos botões/inputs e aria-live='polite' nos resultados)."
-            )
-
-    return issues
-
-
 @mcp.tool()
 def list_projects() -> str:
     """[Nível 1] Lista todos os projetos existentes em ~/Projetos."""
-    items = sorted([p.name for p in WORKSPACE.iterdir() if p.is_dir()])
+    items = sorted([p.name for p in WORKSPACE.iterdir() if p.is_dir() and not p.name.startswith(".")])
     return "\n".join(items) if items else "Nenhum projeto encontrado em ~/Projetos."
 
 
 @mcp.tool()
 def list_project_files(project_name: str) -> str:
-    """[Nível 1] Lista a árvore de arquivos de um projeto em ~/Projetos/<project_name> (ignorando bin/obj/target/node_modules/.git)."""
+    """[Nível 1] Lista a árvore de arquivos de um projeto em ~/Projetos/<project_name> (ignorando bin/obj/target/node_modules/.git/.jarvis)."""
     proj = _safe_path(project_name)
     if not proj.is_dir():
         return f"Projeto não encontrado: {proj}"
-    ignored = {".git", "bin", "obj", "target", "node_modules", ".venv", "__pycache__"}
     files = []
     for p in sorted(proj.rglob("*")):
-        if any(part in ignored for part in p.relative_to(proj).parts):
+        if any(part in IGNORED_DIRS for part in p.relative_to(proj).parts):
             continue
         if p.is_file():
             files.append(str(p.relative_to(proj)))
     return "\n".join(files) if files else "Projeto vazio."
+
+
+@mcp.tool()
+def get_project_diff(project_name: str, base_sha: str = "") -> str:
+    """[Nível 1] Retorna os arquivos alterados e o git diff de um projeto em ~/Projetos/<project_name>."""
+    proj = _safe_path(project_name)
+    if not proj.is_dir():
+        return f"Projeto não encontrado: {proj}"
+    info = get_diff_summary(proj, base_sha=base_sha)
+    return json.dumps(info, indent=2, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -935,166 +833,17 @@ def write_project_file(project_name: str, rel_path: str, content: str) -> str:
 
 
 @mcp.tool()
-def check_project(project_name: str) -> str:
-    """[Nível 2] Compila/valida Backend (.NET .slnx/csproj, Rust, Python), audita Segurança/UX e executa 'npm run build' no Frontend React+Vite garantindo a geração da pasta dist/."""
+def check_project(project_name: str, require_tests: bool = True) -> str:
+    """[Nível 2] Executa o pipeline completo de Quality Gates (integridade/anti-stub, build/imports, testes automatizados, smoke test e AppSec/UX) na sandbox."""
     proj = _safe_path(project_name)
     if not proj.is_dir():
         return f"Projeto não encontrado: {proj}"
 
-    reports: list[str] = []
-    has_errors = False
-
-    # 1. Backend .NET (.slnx / .sln / .csproj recursivo)
-    slnx_files = sorted(proj.glob("*.slnx"))
-    sln_files = sorted(proj.glob("*.sln"))
-    csprojs = [
-        p for p in sorted(proj.rglob("*.csproj"))
-        if not any(part in {"bin", "obj", "node_modules"} for part in p.parts)
-    ]
-    if slnx_files or sln_files or csprojs:
-        target_rel = (
-            slnx_files[0].relative_to(proj)
-            if slnx_files
-            else (sln_files[0].relative_to(proj) if sln_files else csprojs[0].relative_to(proj))
-        )
-        if slnx_files:
-            slnx_txt = slnx_files[0].read_text(encoding="utf-8", errors="ignore")
-            if "<Solution" not in slnx_txt:
-                has_errors = True
-                reports.append(
-                    f"ERRO DE COMPILAÇÃO/SINTAXE (.slnx): {slnx_files[0].name} não contém a tag raiz <Solution>."
-                )
-        try:
-            res = _run_bwrap(proj, f"dotnet build '{target_rel}' --nologo", timeout=120)
-            if res.returncode == 0:
-                reports.append(f"COMPILAÇÃO/VERIFICAÇÃO OK (dotnet build {target_rel}, exit 0).")
-            else:
-                has_errors = True
-                reports.append(
-                    f"ERRO DE COMPILAÇÃO/SINTAXE (dotnet build {target_rel}, exit {res.returncode}):\n"
-                    f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
-                )
-        except subprocess.TimeoutExpired:
-            has_errors = True
-            reports.append("ERRO DE COMPILAÇÃO/SINTAXE (dotnet build): Tempo limite excedido (120s).")
-
-    # 2. Rust
-    if (proj / "Cargo.toml").exists():
-        try:
-            res = _run_bwrap(proj, "cargo check --color never", timeout=90)
-            if res.returncode == 0:
-                reports.append("COMPILAÇÃO/VERIFICAÇÃO OK (cargo check, exit 0).")
-            else:
-                has_errors = True
-                reports.append(
-                    f"ERRO DE COMPILAÇÃO/SINTAXE (cargo check, exit {res.returncode}):\n"
-                    f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
-                )
-        except subprocess.TimeoutExpired:
-            has_errors = True
-            reports.append("ERRO DE COMPILAÇÃO/SINTAXE (cargo check): Tempo limite excedido (90s).")
-
-    # 3. Python
-    py_files = [
-        p for p in proj.rglob("*.py")
-        if not any(part in {".venv", "__pycache__", "node_modules"} for part in p.parts)
-    ]
-    if py_files:
-        res = _run_bwrap(
-            proj,
-            "find . -maxdepth 4 -name '*.py' ! -path './.venv/*' -exec python3 -m py_compile {} +",
-            timeout=60,
-        )
-        if res.returncode == 0:
-            reports.append("COMPILAÇÃO/VERIFICAÇÃO OK (python3 py_compile, exit 0).")
-        else:
-            has_errors = True
-            reports.append(f"ERRO DE COMPILAÇÃO/SINTAXE (Python):\n{res.stderr}")
-
-    # 4. Frontend React + Vite (garante npm install + npm run build -> dist/)
-    fe_dir = (
-        proj / "frontend"
-        if (proj / "frontend/package.json").exists()
-        else (proj if (proj / "package.json").exists() and (proj / "vite.config.js").exists() else None)
-    )
-    if fe_dir is not None:
-        fe_issues = []
-        for req in ("package.json", "index.html", "vite.config.js", "src/main.jsx", "src/App.jsx"):
-            if not (fe_dir / req).exists():
-                fe_issues.append(f"Arquivo obrigatório ausente no frontend: {req}")
-
-        src_fe = fe_dir / "src"
-        if src_fe.is_dir():
-            for js_file in src_fe.rglob("*.js"):
-                txt = js_file.read_text(encoding="utf-8", errors="ignore")
-                if re.search(r"return\s*\(\s*<[A-Za-z]", txt):
-                    fe_issues.append(
-                        f"Arquivo {js_file.relative_to(proj)} contém JSX com extensão .js — salve como .jsx para o Vite."
-                    )
-            for css_file in src_fe.rglob("*.css"):
-                css_txt = css_file.read_text(encoding="utf-8", errors="ignore")
-                if css_txt.count("{") != css_txt.count("}"):
-                    fe_issues.append(
-                        f"CSS inválido em {css_file.relative_to(proj)}: chaves '{{' e '}}' desbalanceadas "
-                        f"({css_txt.count('{')} aberturas vs {css_txt.count('}')} fechamentos)."
-                    )
-
-        if not fe_issues:
-            fe_rel = fe_dir.relative_to(proj)
-            cd_prefix = "" if str(fe_rel) == "." else f"cd '{fe_rel}' && "
-
-            # Instala dependências se node_modules ainda não existir
-            if not (fe_dir / "node_modules").is_dir():
-                try:
-                    inst = _run_bwrap(
-                        proj,
-                        f"{cd_prefix}npm install --prefer-offline --no-audit --no-fund",
-                        timeout=180,
-                        allow_net=True,
-                    )
-                    if inst.returncode != 0:
-                        fe_issues.append(
-                            f"Falha ao instalar dependências (npm install):\n{inst.stdout}\n{inst.stderr}"
-                        )
-                except subprocess.TimeoutExpired:
-                    fe_issues.append("Tempo limite excedido ao executar npm install (180s).")
-
-            # Executa npm run build sempre para gerar e validar dist/
-            if not fe_issues:
-                try:
-                    bld = _run_bwrap(proj, f"{cd_prefix}npm run build", timeout=90, allow_net=False)
-                    dist_index = fe_dir / "dist/index.html"
-                    if bld.returncode != 0 or not dist_index.is_file():
-                        fe_issues.append(
-                            f"Falha ao gerar build de produção (npm run build -> dist/):\n{bld.stdout}\n{bld.stderr}"
-                        )
-                    else:
-                        _git_snapshot(proj, "build: verify production dist bundle")
-                except subprocess.TimeoutExpired:
-                    fe_issues.append("Tempo limite excedido ao executar npm run build (90s).")
-
-        if fe_issues:
-            has_errors = True
-            reports.append("ERRO DE COMPILAÇÃO/SINTAXE (Frontend React+Vite):\n- " + "\n- ".join(fe_issues))
-        else:
-            dist_rel = (fe_dir / "dist").relative_to(proj)
-            reports.append(
-                f"COMPILAÇÃO/VERIFICAÇÃO OK (Frontend React+Vite: npm run build concluído e '{dist_rel}/' gerado)."
-            )
-
-    # 5. Auditoria de Segurança e Acessibilidade/UX
-    sec_ux_issues = _audit_security_and_ux(proj, fe_dir)
-    if sec_ux_issues:
-        has_errors = True
-        reports.append("ERRO DE COMPILAÇÃO/SINTAXE (Auditoria de Segurança & UX):\n- " + "\n- ".join(sec_ux_issues))
-    else:
-        reports.append("AUDITORIA SEGURANÇA & UX OK (sem vulnerabilidades ou falhas de acessibilidade).")
-
-    if not reports:
-        return "COMPILAÇÃO/VERIFICAÇÃO OK (nenhum compilador específico detectado)."
-
-    prefix = "ERRO DE COMPILAÇÃO/SINTAXE DETECTADO:\n" if has_errors else ""
-    return prefix + "\n\n".join(reports)
+    _ensure_project_gitignore(proj)
+    report = validate_project_full(proj, require_tests=require_tests, require_smoke=True)
+    if report.passed:
+        _git_snapshot(proj, "build: quality gates passed")
+    return report.format_report()
 
 
 if __name__ == "__main__":

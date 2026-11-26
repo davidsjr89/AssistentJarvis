@@ -387,6 +387,8 @@ class ArcReactorWidget(QWidget):
             return QColor("#ffb703"), QColor("#00e5ff"), "COMPUTE"
         if self.state == "listening":
             return QColor("#38bdf8"), QColor("#00f5d4"), "VOICE IN"
+        if self.state == "paused_render":
+            return QColor("#a855f7"), QColor("#f59e0b"), "RENDER"
         if self.state == "error":
             return QColor("#ef4444"), QColor("#f97316"), "OFFLINE"
         return QColor("#00e5ff"), QColor("#00f5d4"), "ONLINE"
@@ -459,6 +461,7 @@ class TelemetryWorker(QThread):
             "gpu_temp": 0,
             "ram_used": 0.0,
             "ram_total": 32.0,
+            "gpu_arbiter": None,
         }
         try:
             meminfo = {}
@@ -490,6 +493,16 @@ class TelemetryWorker(QThread):
         except Exception:
             pass
 
+        try:
+            st_file = Path("/tmp/cachy-gpu-state.json")
+            if st_file.exists():
+                st = json.loads(st_file.read_text(encoding="utf-8"))
+                if st.get("status") == "RENDERING" and st.get("pid"):
+                    os.kill(int(st["pid"]), 0)
+                    data["gpu_arbiter"] = st
+        except Exception:
+            data["gpu_arbiter"] = None
+
         self.updated.emit(data)
 
 
@@ -508,7 +521,7 @@ class PromptWorker(QThread):
             if self.images:
                 payload["images"] = self.images
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(240)
+                s.settimeout(1800)
                 s.connect(DAEMON_SOCKET)
                 s.sendall(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
                 s.shutdown(socket.SHUT_WR)
@@ -583,6 +596,7 @@ class JarvisWindow(QWidget):
         self.messages_html: list[str] = []
         self.attached_image_b64: str | None = None
         self.pinned = False
+        self._render_paused = False
 
         self.setWindowTitle("J.A.R.V.I.S. // CachyOS Core")
         self.setWindowIcon(icon)
@@ -621,7 +635,8 @@ class JarvisWindow(QWidget):
         brand = QLabel("◈ J.A.R.V.I.S. // CACHYOS")
         brand.setObjectName("BrandTitle")
 
-        self.model_badge = QLabel("MODEL: gemma4:12b [VISION]")
+        default_code_model = CONFIG.get("ollama", {}).get("model_code", "gemma4:12b")
+        self.model_badge = QLabel(f"MODEL: {default_code_model}")
         self.model_badge.setStyleSheet(
             "background: rgba(0, 229, 255, 22); border: 1px solid rgba(0, 229, 255, 75);"
             "border-radius: 6px; padding: 2px 8px; color: #7ef9ff; font-size: 10.5px;"
@@ -919,6 +934,31 @@ class JarvisWindow(QWidget):
         self.ram_lbl.setText(f"DDR5: {d['ram_used']:.1f} / {d['ram_total']:.1f} GB")
         self.ram_bar.setValue(min(100, max(0, ram_pct)))
 
+        arb = d.get("gpu_arbiter")
+        if arb and arb.get("status") == "RENDERING":
+            if not self._render_paused:
+                self._render_paused = True
+                self._append_system(
+                    f"PAUSA EXCLUSIVA DE GPU • DarkChannelStudio assumiu a RTX 5080 ({arb.get('project_title', 'Vídeo')})."
+                )
+            cur_s = arb.get("current_scene", 0)
+            tot_s = arb.get("total_scenes", 0)
+            self.reactor.set_state("paused_render")
+            self.status_lbl.setText(f"⏸ PAUSADO • CENA {cur_s}/{tot_s}")
+            self.status_lbl.setStyleSheet(
+                "color: #c084fc; font-size: 11px; font-weight: 700; letter-spacing: 1px;"
+            )
+        elif self._render_paused:
+            self._render_paused = False
+            self.reactor.set_state("idle")
+            self.status_lbl.setText("● PROTOCOLO ATIVO")
+            self.status_lbl.setStyleSheet(
+                "color: #00f5d4; font-size: 11px; font-weight: 700; letter-spacing: 1px;"
+            )
+            self._append_system(
+                "RTX 5080 LIBERADA • Renderização concluída no DarkChannelStudio. J.A.R.V.I.S. retomou operação!"
+            )
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.reactor.resume()
@@ -1081,7 +1121,7 @@ class JarvisWindow(QWidget):
     def _on_reply(self, resp: dict) -> None:
         reply = resp.get("reply", "(Sem resposta)")
         model = resp.get("model", "local")
-        self.model_badge.setText(f"MODEL: {model} [VISION]")
+        self.model_badge.setText(f"MODEL: {model}")
         self._set_state("idle", "● PROTOCOLO ATIVO", "#00f5d4", False)
         self._append_ai(model, reply)
         if self.tts_check.isChecked():
